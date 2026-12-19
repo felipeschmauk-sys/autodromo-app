@@ -19,7 +19,7 @@ import { supabase } from './supabase'
 //  3. **La cola es acotada.** Si nunca se logra escribir, se pierden los más
 //     viejos y no la memoria del teléfono.
 
-export type TipoEvento = 'gps_detenido' | 'gps_iniciado' | 'consulta_fallida' | 'contacto'
+export type TipoEvento = 'gps_detenido' | 'gps_iniciado' | 'consulta_fallida' | 'contacto' | 'error'
 
 interface Evento {
   fecha_id: string | null

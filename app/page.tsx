@@ -1368,6 +1368,39 @@ export default function Home() {
     return () => clearInterval(id);
   }, [despertarPantalla]);
 
+  // ── Si la app se cae, que quede constancia ───────────────────
+  //
+  // El 19-12-2026 en Codegua, a las 14:58:33, diez teléfonos de pilotos se
+  // desmontaron en el MISMO segundo y ninguno volvió a arrancar el GPS. El
+  // registro dice qué pasó —"la pantalla del piloto se desmontó"— pero no por
+  // qué, así que quedamos otra vez con el síntoma y sin la causa.
+  //
+  // Esto es un oyente pasivo: no envuelve nada, no puede cambiar lo que se
+  // dibuja y no puede fallar hacia la app. Solo anota. La próxima vez que
+  // pase, el motivo va a estar en eventos_cliente junto a la hora.
+  useEffect(() => {
+    const anotar = (motivo: string, detalle: Record<string, unknown>) => {
+      try { registrarEventoCliente("error", motivo.slice(0, 200), detalle); } catch { /* nunca estorbar */ }
+    };
+    const onError = (e: ErrorEvent) => anotar(e.message || "error sin mensaje", {
+      archivo: e.filename ?? null,
+      linea: e.lineno ?? null,
+      stack: e.error?.stack ? String(e.error.stack).slice(0, 600) : null,
+    });
+    const onRechazo = (e: PromiseRejectionEvent) => {
+      const r = e.reason as { message?: string; stack?: string } | undefined;
+      anotar("promesa sin atrapar: " + (r?.message ?? String(e.reason)), {
+        stack: r?.stack ? String(r.stack).slice(0, 600) : null,
+      });
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRechazo);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRechazo);
+    };
+  }, []);
+
   // ── Prueba de conocimientos POR CAMPEONATO ─────────────────────
   // Se rinde la primera vez que el piloto entra a un evento de cada
   // campeonato (no al registrarse). pendingEvento guarda a dónde iba
