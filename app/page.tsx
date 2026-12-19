@@ -364,6 +364,32 @@ function PizarraLandscape({
   const mostrarSectores = bandera !== "roja";
   const COLOR_SECTOR: Record<string, string> = { amarilla: "#facc15", rayas: "#f97316", roja: "#ef4444" };
 
+  // ── Estas dos van ACÁ ARRIBA, y no es cosmético ──────────────
+  //
+  // Estaban declaradas 110 líneas más abajo, después del bloque que arma el
+  // SVG. `fondoClaro` se lee dentro de `detenidos.map(...)`, y ese map se
+  // evalúa aquí mismo, al construir el JSX — no después. Con `detenidos`
+  // vacío el callback nunca corre y nadie lee la variable, así que la app
+  // funcionó así durante semanas. En cuanto aparece el PRIMER auto detenido
+  // en pista, el callback corre, lee una `const` que todavía no se ha
+  // inicializado y lanza:
+  //
+  //   ReferenceError: Cannot access 'fondoClaro' before initialization
+  //
+  // Como el error ocurre durante el render y no hay error boundary, React
+  // desmonta la aplicación entera y no vuelve. El piloto se queda sin
+  // pantalla y sin banderas hasta que recarga a mano.
+  //
+  // Pasó dos veces el 19-12-2026 en Codegua, a las 14:58:33 y a las 17:06:19,
+  // en once teléfonos en el mismo segundo las dos veces. Parecía culpa de la
+  // bandera amarilla automática porque un auto detenido dispara las dos cosas
+  // a la vez: la amarilla de su sector y el primer punto en `detenidos`.
+  const fondoMixto = bandera === "cuadros" || bandera === "negra_blanco" || bandera === "rayas";
+  // Fondos claros o amarillentos: sobre ellos el halo amarillo del auto
+  // detenido no se distingue, así que el halo se invierte a oscuro
+  const fondoClaro = bandera === "amarilla" || bandera === "amarilla_doble"
+    || bandera === "safety_car" || bandera === "blanca" || fondoMixto;
+
   // Proyección lat/lng → SVG (misma técnica del mapa de la vista vertical)
   const W = 1000, H = 520, PAD = 80;
   let svg: React.ReactNode = null;
@@ -478,11 +504,6 @@ function PizarraLandscape({
   // Un halo difuso no alcanza sobre un fondo tan movido: lo que hace legible la
   // letra es un contorno nítido. `paintOrder: stroke` lo dibuja DEBAJO del
   // relleno, así que engorda la letra por fuera en vez de comérsela por dentro.
-  const fondoMixto = bandera === "cuadros" || bandera === "negra_blanco" || bandera === "rayas";
-  // Fondos claros o amarillentos: sobre ellos el halo amarillo del auto
-  // detenido no se distingue, así que el halo se invierte a oscuro
-  const fondoClaro = bandera === "amarilla" || bandera === "amarilla_doble"
-    || bandera === "safety_car" || bandera === "blanca" || fondoMixto;
   const haloDato = fondoMixto
     ? "0 0 6px rgba(0,0,0,0.95), 0 0 14px rgba(0,0,0,0.85), 0 3px 6px rgba(0,0,0,0.8)"
     : "none";
