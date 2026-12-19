@@ -1244,6 +1244,18 @@ export default function Home() {
   // "granted":  concedido → SpeedCard y envío a Supabase pueden partir
   // "denied":   denegado → overlay con instrucciones de recuperación
   const [gpsPermiso, setGpsPermiso]   = useState<"checking" | "prompt" | "granted" | "denied">("checking");
+  // ── Por qué un booleano y no el estado completo ───────────────
+  // El ciclo de GPS depende de ESTO, no de `gpsPermiso`. El estado tiene
+  // cuatro valores y el observador de permisos del navegador lo reescribe por
+  // su cuenta; cada cambio entre "checking", "prompt" y "denied" volvía a
+  // montar el ciclo entero: apagaba el GPS, lo volvía a encender, y de paso
+  // soltaba todo lo que el ciclo sostiene. El 19-12-2026 en Codegua quedó
+  // registrado en eventos_cliente: teléfonos encendiendo y apagando el GPS
+  // cada pocos segundos durante la jornada.
+  //
+  // Al ciclo solo le importa una cosa: si hay permiso o no. Así solo se
+  // reinicia cuando eso cambia de verdad.
+  const gpsConcedido = gpsPermiso === "granted";
   const [gpsPidiendo, setGpsPidiendo] = useState(false);
 
   useEffect(() => {
@@ -1332,10 +1344,29 @@ export default function Home() {
   useEffect(() => {
     const id = setInterval(() => {
       const p = posPilotoRef.current;
-      setPosicionVencida(!p || Date.now() - p.t > FRESCURA_POS_MS);
+      const vencida = !p || Date.now() - p.t > FRESCURA_POS_MS;
+      setPosicionVencida(vencida);
+      // ── La pantalla solo duerme mientras SE SABE que el auto está quieto ──
+      //
+      // El reposo se decide dentro del callback del GPS: llega una posición
+      // con velocidad cero y, a los REPOSO_MS, la pantalla se apaga; llega una
+      // con velocidad y despierta. El agujero es que si dejan de llegar
+      // posiciones no llega ninguna de las dos cosas, y la pantalla se queda
+      // negra para siempre aunque el auto arranque.
+      //
+      // Pasó en Codegua el 19-12-2026: con el ciclo de GPS reiniciándose, unos
+      // pilotos salieron a pista con la pantalla apagada y sin forma de
+      // enterarse de que no estaban viendo las banderas.
+      //
+      // Una pantalla encendida con un dato viejo y su aviso al lado es mucho
+      // mejor que una pantalla negra: la primera el piloto la puede leer y
+      // desconfiar, la segunda no le dice nada. Así que si la posición venció,
+      // se despierta y no se vuelve a dormir hasta que vuelvan a llegar
+      // posiciones diciendo que está quieto.
+      if (vencida && dormidaRef.current) despertarPantalla();
     }, 1_000);
     return () => clearInterval(id);
-  }, []);
+  }, [despertarPantalla]);
 
   // ── Prueba de conocimientos POR CAMPEONATO ─────────────────────
   // Se rinde la primera vez que el piloto entra a un evento de cada
@@ -2519,7 +2550,7 @@ export default function Home() {
       vaciarDiagnostico();
       supabase.removeChannel(ch);
     };
-  }, [stage, pilotoData?.id, gpsPermiso]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage, pilotoData?.id, gpsConcedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   // Nota: acá vivía la detección de orientación. Se eliminó a propósito.
