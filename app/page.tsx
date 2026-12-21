@@ -1170,6 +1170,30 @@ const REPOSO_MS = 5 * 60_000;
 // holgado bajo los 20 s con que el panel marca "sin señal".
 const EMISION_DORMIDO_MS = 5_000;
 
+/**
+ * Qué fracción del circuito hay que haber recorrido de verdad para que un paso
+ * por meta cuente como vuelta. Reemplaza al mínimo por TIEMPO, que era un
+ * número a mano por circuito y estaba mal en cuanto el circuito cambiaba.
+ *
+ * El 19-12-2026 en un kartódromo de 417 m quedó en evidencia: el mínimo era de
+ * 40 s y las vueltas reales duraban entre 34 y 51 s, así que el umbral cayó en
+ * medio del reparto. Tres vueltas buenas —39, 39 y 34 s— se descartaron, y
+ * como el reloj no avanza al descartar, la vuelta siguiente se reportó con la
+ * suma de las dos: una vuelta de 82 s que eran 39 + 43.
+ *
+ * Los metros no necesitan configuración: salen del largo del trazado, que la
+ * app ya conoce. Sobre los datos de ese día la separación es limpia — las
+ * vueltas reales recorrieron entre 330 y 483 m, y los cruces falsos entre 106
+ * y 279 m—, así que el 70% deja un hueco cómodo entre unas y otros.
+ */
+const FRACCION_VUELTA_MIN = 0.7;
+
+/**
+ * Pasos más cortos que esto no suman: son el temblor del GPS de un auto
+ * detenido, no movimiento. A 1 Hz un auto sobre 11 km/h siempre lo supera.
+ */
+const PASO_MIN_M = 3;
+
 // ── Marcha blanca: trámites de ingreso ocultos ───────────────
 // Los términos y condiciones y la prueba de conocimientos son buenas ideas y se
 // van a usar, pero para las pruebas en pista solo estorban: crear una cuenta
@@ -2008,6 +2032,8 @@ export default function Home() {
     cruces: [] as number[],         // instantes de los cruces propios (para separar formación de carrera)
     cerrado: false,                 // cruzó la meta tras el fin de la carrera/tanda
     liderTermino: false,            // alguien ya completó las vueltas programadas
+    posAnt: null as { lat: number; lng: number } | null, // lectura anterior del GPS
+    avance: 0,                      // metros recorridos desde el último cruce válido
   });
 
   // Vigilar la tanda activa del evento (poll cada 10 s; tolerante a
@@ -2031,7 +2057,7 @@ export default function Home() {
       if (tandaPilotoRef.current?.id !== t.id) {
         // Tanda nueva: reiniciar el detector y retomar la cuenta si la app
         // se recargó a mitad de tanda
-        cronoRef.current = { progAnt: null, tAnt: 0, armado: false, ultimoCruceMs: 0, numero: 0, cruces: [], cerrado: false, liderTermino: false };
+        cronoRef.current = { progAnt: null, tAnt: 0, armado: false, ultimoCruceMs: 0, numero: 0, cruces: [], cerrado: false, liderTermino: false, posAnt: null, avance: 0 };
         // Se reponen TODOS los cruces, no solo el último.
         //
         // `cruces` es el arreglo del que sale el número de vueltas que este
@@ -2272,6 +2298,25 @@ export default function Home() {
         const prog  = p.prog;
         const ahora = msValido(pos.timestamp);
 
+        // ── Cuántos metros se recorrieron de verdad ────────────────
+        // Distancia entre lecturas consecutivas del GPS, cruda, no proyectada
+        // sobre el trazado. Lo intenté primero con el avance proyectado y sale
+        // PEOR: en un circuito trabado la proyección salta entre dos tramos
+        // vecinos y ese salto se resta del avance. Medido sobre la jornada del
+        // 19-12-2026 daba 8 y 6 vueltas donde la cruda da 13 y 13.
+        //
+        // El piso de PASO_MIN_M es lo que impide que un auto detenido sume
+        // solos: el GPS tiembla uno o dos metros por lectura y, sin piso, un
+        // auto parado acumularía una vuelta entera en unos minutos. A 1 Hz,
+        // cualquier auto que se mueva sobre 11 km/h supera el piso en cada
+        // lectura, así que no se pierde movimiento real.
+        const largoTz = trazadoPrepRef.current?.largo ?? null;
+        if (c.posAnt) {
+          const paso = distanciaRecorridaKm([c.posAnt, { lat: pos.coords.latitude, lng: pos.coords.longitude }]) * 1000;
+          if (paso >= PASO_MIN_M) c.avance += paso;
+        }
+        c.posAnt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+
         // Histéresis: el detector se arma al pasar por la mitad del circuito
         if (prog > 0.4 && prog < 0.7) c.armado = true;
 
@@ -2286,9 +2331,21 @@ export default function Home() {
           const tramoAntes   = 1 - pAnt;
           const frac         = (tramoAntes / (tramoAntes + prog)) || 0.5;
           const cruceMs      = c.tAnt + (ahora - c.tAnt) * frac;
-          const vueltaMinMs  = vueltaMinSRef.current * 1000;
+          // ── Vuelta válida: por METROS RECORRIDOS, no por tiempo ────
+          // La regla vieja era un mínimo de segundos configurado a mano por
+          // circuito (`vuelta_min_s`, 40 s por defecto). Un número fijo no
+          // puede servir en un kartódromo de 417 m y en Codegua de 2.550 a la
+          // vez, y cuando queda mal no avisa: descarta vueltas buenas y además
+          // le suma su tiempo a la siguiente. Ver FRACCION_VUELTA_MIN.
+          //
+          // Sin trazado preparado no hay metros que medir, así que ahí se
+          // conserva la regla por tiempo como respaldo.
+          const minMetros = largoTz ? largoTz * FRACCION_VUELTA_MIN : null;
+          const suficiente = minMetros != null
+            ? c.avance >= minMetros
+            : cruceMs - c.ultimoCruceMs >= vueltaMinSRef.current * 1000;
 
-          if (!c.ultimoCruceMs || cruceMs - c.ultimoCruceMs >= vueltaMinMs) {
+          if (!c.ultimoCruceMs || suficiente) {
             const tiempo = c.ultimoCruceMs ? Math.round(cruceMs - c.ultimoCruceMs) : null;
             c.numero += 1;
             // Se guarda en hora de SERVIDOR: se compara contra la largada, que
@@ -2297,6 +2354,7 @@ export default function Home() {
             c.cruces.push(aHoraServidor(cruceMs));
             c.armado = false;
             c.ultimoCruceMs = cruceMs;
+            c.avance = 0;   // empieza a contar la vuelta siguiente
             // offset_ms se GUARDA pero no se aplica: cruce_at sigue siendo la
             // hora del teléfono, igual que siempre. Con el desfase al lado, los
             // gaps entre pilotos se pueden corregir después en el análisis sin
