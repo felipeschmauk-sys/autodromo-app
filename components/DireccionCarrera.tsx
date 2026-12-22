@@ -79,9 +79,13 @@ interface DireccionCarreraProps {
    *  directamente de la tabla `circuitos` en lugar de la tabla global `trazado_pista`.
    *  Cambiar este prop dispara un re-fetch inmediato sin depender de Realtime. */
   circuitoId?: string | null;
+  /** Switch del evento. En false el panel no pone amarillas automáticas y las
+   *  pone el director a mano. Ver lib/ajustes.ts: existe para poder correr una
+   *  jornada sin esta función y ver si un problema desaparece con ella. */
+  amarillaAuto?: boolean;
 }
 
-export default function DireccionCarrera({ fechaId, mapHeight = 320, circuitoId, gaps }: DireccionCarreraProps = {}) {
+export default function DireccionCarrera({ fechaId, mapHeight = 320, circuitoId, gaps, amarillaAuto = true }: DireccionCarreraProps = {}) {
   const [trazado,     setTrazado]     = useState<Coordenada[]>([]);
   const [pilotos,     setPilotos]     = useState<Map<string, PilotoEnPista>>(new Map());
   const [bandera,     setBandera]     = useState("verde");
@@ -108,6 +112,33 @@ export default function DireccionCarrera({ fechaId, mapHeight = 320, circuitoId,
   useEffect(() => { sectoresRef.current = sectores; }, [sectores]);
   useEffect(() => { banderaRef.current  = bandera;  }, [bandera]);
   useEffect(() => { faltaMigracionRef.current = faltaMigracion; }, [faltaMigracion]);
+  // El ciclo lee el switch de un ref: el valor puede cambiar en mitad de una
+  // tanda y no debe reiniciar nada
+  const amarillaAutoRef = useRef(amarillaAuto);
+  useEffect(() => { amarillaAutoRef.current = amarillaAuto; }, [amarillaAuto]);
+
+  // ── Al apagar el switch, bajar lo que el automático dejó puesto ──
+  // Sin esto, una amarilla automática que estaba arriba cuando se apaga la
+  // función se queda para siempre: el ciclo ya no corre y es el ciclo el único
+  // que la devolvía a verde. Apagar una función tiene que dejar la pista
+  // limpia, no con una bandera huérfana.
+  useEffect(() => {
+    if (amarillaAuto) return;
+    (async () => {
+      const { data } = await supabase
+        .from("sectores_pista")
+        .update({ bandera: "verde", auto_amarilla_piloto_id: null, auto_amarilla_silenciado_piloto_id: null })
+        .not("auto_amarilla_piloto_id", "is", null)
+        .select("nombre");
+      for (const sec of data ?? []) {
+        registrarLog({
+          fecha_id: fechaId ?? null,
+          tipo: "auto_yellow",
+          descripcion: `🤖 ${(sec as { nombre: string }).nombre} vuelve a verde — se apagó la amarilla automática`,
+        });
+      }
+    })();
+  }, [amarillaAuto, fechaId]);
 
   // ── Cargar tipo de sesión ──────────────────────────────────────────────────
   useEffect(() => {
@@ -207,6 +238,7 @@ export default function DireccionCarrera({ fechaId, mapHeight = 320, circuitoId,
     velocidad: number,
     dentroGeocerca: boolean | null,
   ) {
+    if (!amarillaAutoRef.current) return;   // apagada para este evento
     if (faltaMigracionRef.current) return;
     if (banderaRef.current !== "verde") return;
 

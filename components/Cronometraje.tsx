@@ -20,6 +20,7 @@ import { descargarXlsx, type Celda } from "@/lib/xlsx";
 import { suscribirPosiciones, abrirEmisorEstado, suscribirEstado, type EstadoCarreraViva } from "@/lib/posiciones";
 import { leerEstadoLlegadas, guardarEstadoLlegadas } from "@/lib/llegadas";
 import { memoriaVacia, hidratarMemoria, serializarMemoria, hayLlegada, aplicarLlegada } from "@/lib/llegada";
+import { AJUSTES_POR_DEFECTO, type AjustesEvento } from "@/lib/ajustes";
 import { aHoraServidor } from "@/lib/reloj";
 import { calcularGaps, sostenerAzul, recorridoTotal, ordenEstable, type EstadoPiloto, type Muestra, type EstadoAzul, type EstadoOrden } from "@/lib/gaps";
 import { prepararTrazado } from "@/lib/trazado";
@@ -54,6 +55,9 @@ interface Props {
    *  pilotos. En false la pestaña Crono funciona igual, pero mirando: los
    *  números llegan del panel que está calculando. Ver lib/arriendo.ts */
   soyDueno?: boolean;
+  /** Qué funciones están encendidas en este evento. Ver lib/ajustes.ts: todo
+   *  esto se calcula acá, así que apagar una es dejar de mandarla. */
+  ajustes?: AjustesEvento;
 }
 
 const TIPO_LABEL: Record<string, string> = {
@@ -125,7 +129,7 @@ function fmtReloj(totalS: number): string {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
-export default function Cronometraje({ fechaId, tandaSeleccionada, onSeleccionarTanda, tandaActivaId, onIniciarTanda, onFinalizarTanda, onEstado, soyDueno = true }: Props) {
+export default function Cronometraje({ fechaId, tandaSeleccionada, onSeleccionarTanda, tandaActivaId, onIniciarTanda, onFinalizarTanda, onEstado, soyDueno = true, ajustes = AJUSTES_POR_DEFECTO }: Props) {
   // Configuración local para iniciar una tanda desde Crono
   const [cfgTipo, setCfgTipo]       = useState<string | null>(null);
   const [cfgDur, setCfgDur]         = useState("15");
@@ -282,6 +286,8 @@ export default function Cronometraje({ fechaId, tandaSeleccionada, onSeleccionar
   // reiniciarse porque el padre pase una función nueva en cada render
   const onEstadoRef = useRef(onEstado);
   useEffect(() => { onEstadoRef.current = onEstado; }, [onEstado]);
+  const ajustesRef = useRef(ajustes);
+  useEffect(() => { ajustesRef.current = ajustes; }, [ajustes]);
   // Tanda cuya llegada ya se recuperó de la base. El ciclo no arranca hasta
   // que esto coincide con la tanda activa: si empezara antes, no sabría quién
   // ya cruzó su meta final y los descongelaría a todos.
@@ -622,7 +628,8 @@ export default function Cronometraje({ fechaId, tandaSeleccionada, onSeleccionar
         // La bandera azul se enciende y se apaga sola. La histéresis evita que
         // titile, y el adelantamiento consumado la baja de inmediato. Solo
         // existe en carrera: en entrenamiento nadie está doblando a nadie.
-        const est = esCarreraTanda
+        const aj = ajustesRef.current;
+        const est = esCarreraTanda && aj.azulAuto
           ? sostenerAzul(azulRef.current.get(e.pid), g.azul, ahora, { pasaronPor: g.pasaronPor })
           : { activa: false, pid: null, desde: 0, ultimoOk: 0 };
         azulRef.current.set(e.pid, est);
@@ -632,10 +639,12 @@ export default function Cronometraje({ fechaId, tandaSeleccionada, onSeleccionar
         // siguiente y no coincidiría con lo que ve por el parabrisas.
         const sinCat = catDe(e.pid) == null;
         pilotos[e.pid] = {
-          pos:  posDe.get(e.pid) ?? null,
-          vu:   e.vueltas,
-          ad:   sinCat ? null : g.adelante,
-          at:   sinCat ? null : g.atras,
+          // Sin la función encendida no se manda el dato: el teléfono muestra
+          // guiones, que es lo honesto. No se manda un cero ni un valor viejo.
+          pos:  aj.posiciones ? (posDe.get(e.pid) ?? null) : null,
+          vu:   aj.posiciones ? e.vueltas : null,
+          ad:   aj.diferencias && !sinCat ? g.adelante : null,
+          at:   aj.diferencias && !sinCat ? g.atras    : null,
           azul: est.activa,
           azulDe: est.activa ? est.pid : null,
         };
@@ -709,7 +718,7 @@ export default function Cronometraje({ fechaId, tandaSeleccionada, onSeleccionar
       emisor.enviar({
         t: ahora,
         pilotos,
-        det: detenidos.length ? detenidos : undefined,
+        det: ajustesRef.current.autosDetenidos && detenidos.length ? detenidos : undefined,
         alguienTermino: memoria.liderTermino || undefined,
       });
       // El mapa del panel muestra la MISMA diferencia que ve el piloto: si

@@ -107,8 +107,9 @@ export interface GapsPiloto {
    * asignada o todavía sin tiempo marcado → en pantalla se muestra "--".
    */
   pos: number | null
-  /** Vueltas de carrera completadas */
-  vu: number
+  /** Vueltas de carrera completadas. null = el evento tiene apagada la función
+   *  de posición y vueltas (ver lib/ajustes.ts), no que no se sepan. */
+  vu: number | null
   /** Segundos hasta el competidor de adelante (positivo). null = va puntero */
   ad: number | null
   /** Segundos hasta el competidor de atrás (negativo). null = va último */

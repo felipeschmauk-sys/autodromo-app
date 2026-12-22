@@ -718,7 +718,7 @@ function PizarraLandscape({
           {/* Al cruzar su meta el dato queda congelado: hay que decirlo, o el
               piloto lee como vivo un número que ya no se mueve */}
           <span style={{ fontSize: "clamp(22px, calc(var(--uw) * 4.6), 56px)" }}>
-            {gaps.fin ? "FINAL" : `LAP ${String(gaps.vu).padStart(2, "0")}`}
+            {gaps.fin ? "FINAL" : gaps.vu == null ? "LAP —" : `LAP ${String(gaps.vu).padStart(2, "0")}`}
           </span>
         </div>
       )}

@@ -16,6 +16,7 @@ import PantallasPilotos from "@/components/PantallasPilotos";
 import { desdeLargadaMs, transcurridoTandaS, deadlineTanda, tandaEnPausa, esVueltaDeCarrera, ordenDeRelargada, type PuestoRelargada } from "@/lib/carrera";
 import { registrarLog, setTandaActivaLog, NOMBRE_BANDERA } from "@/lib/log";
 import { useArriendoPanel } from "@/lib/arriendo";
+import { useAjustesEvento } from "@/lib/ajustes";
 import { medirOffsetReloj } from "@/lib/reloj";
 const GeofenceMap = dynamic(() => import('@/components/GeofenceMap'), { ssr: false })
 const CategoriasPilotos = dynamic(() => import('@/components/CategoriasPilotos'), { ssr: false })
@@ -28,6 +29,7 @@ const QrScanner = dynamic(() => import("@/components/QrScanner"), {
 const DireccionCarrera = dynamic(() => import('@/components/DireccionCarrera'), { ssr: false });
 const Cronometraje     = dynamic(() => import('@/components/Cronometraje'),     { ssr: false });
 const SectoresEditor     = dynamic(() => import('@/components/SectoresEditor'),     { ssr: false });
+const AjustesEventoPanel = dynamic(() => import('@/components/AjustesEvento'),      { ssr: false });
 const CircuitoManager    = dynamic(() => import('@/components/CircuitoManager'),    { ssr: false });
 const AdminEventos     = dynamic(() => import('@/components/AdminEventos'),     { ssr: false });
 // AdminMensajes desactivado temporalmente
@@ -1064,6 +1066,13 @@ export default function AdminPage() {
     if (data) setSectores(prev => JSON.stringify(prev) === JSON.stringify(data) ? prev : data);
   }, []);
 
+  // ── Qué funciones están encendidas en este evento ───────────
+  // Una sola lectura para todo el panel: Dirección y Crono reciben el valor
+  // por prop. Si cada uno lo leyera por su cuenta serían tres suscripciones al
+  // mismo canal y tres verdades posibles.
+  const { ajustes, guardar: guardarAjustes, faltaMigracion: faltaAjustes } =
+    useAjustesEvento(contexto.fechaId ?? null);
+
   const setSectorBandera = useCallback(async (id: string, nuevaBandera: string) => {
     // Optimistic update
     setSectores(prev => prev.map(s => s.id === id ? { ...s, bandera: nuevaBandera } : s));
@@ -1748,7 +1757,7 @@ export default function AdminPage() {
           {/* ════ COLUMNA IZQUIERDA, FILA 1: MAPA ════ */}
           {tab === "direccion" && (
           <div className="order-2 lg:order-1 lg:col-start-1 lg:row-start-1">
-            <DireccionCarrera fechaId={contexto.fechaId} mapHeight={560} circuitoId={circuitoIdActivo} gaps={gapsPilotos} />
+            <DireccionCarrera fechaId={contexto.fechaId} mapHeight={560} circuitoId={circuitoIdActivo} gaps={gapsPilotos} amarillaAuto={ajustes.amarillaAuto} />
           </div>
           )}
 
@@ -2173,6 +2182,7 @@ export default function AdminPage() {
               onSeleccionarTanda={(id) => setTandaSel(id)}
               tandaActivaId={tandaActiva?.id ?? null}
               soyDueno={arriendo.soyDueno}
+              ajustes={ajustes}
               onIniciarTanda={iniciarTanda}
               onFinalizarTanda={finalizarTanda}
               onEstado={recibirEstado}
@@ -2671,6 +2681,14 @@ export default function AdminPage() {
               onMaxPilotosChange={setMaxPilotos}
               onCircuitoActivado={handleCircuitoActivado}
               circuitoAsignadoId={contexto.fechaId ? circuitoIdActivo : undefined}
+            />
+
+            {/* Switches de funciones del evento */}
+            <AjustesEventoPanel
+              ajustes={ajustes}
+              onCambiar={guardarAjustes}
+              hayEvento={!!contexto.fechaId}
+              faltaMigracion={faltaAjustes}
             />
 
             {/* Sectores de pista */}
